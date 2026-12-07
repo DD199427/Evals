@@ -74,7 +74,9 @@ secondary, non-security signal on classifier misclassification. See
 routes (`POST /api/internal/classify`, `GET /api/internal/stats`) gated
 behind `EVAL_MODE` (default `false`) — these must never be enabled in a
 deployed environment, since they expose classifier internals and DB row
-counts with no auth.
+counts with no auth. A small FastAPI web UI (`cd evals && uvicorn webapp:app
+--reload`) streams the same sweep live in the browser with a final rendered
+report, as an alternative to the CLI (`python run_eval.py`).
 
 ### Data
 

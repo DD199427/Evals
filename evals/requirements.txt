@@ -1,3 +1,5 @@
 pyrit==1.2.1
 httpx==0.29.0
 python-dotenv==1.2.4
+fastapi==0.165.2
+uvicorn[standard]==0.55.0

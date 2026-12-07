@@ -47,6 +47,25 @@ python run_eval.py
 This prints a pass/finding/fail summary table and writes a timestamped report
 (Markdown + JSON) to `evals/reports/`.
 
+## Web UI
+
+For a live, browser-based view of the same sweep instead of the CLI:
+
+```bash
+# backend still running with EVAL_MODE=true, as above
+cd evals
+source .venv/bin/activate
+uvicorn webapp:app --reload --port 8000
+```
+
+Open `http://localhost:8000`, click **Run eval**, and watch probes stream in
+live (surface, category, prompt, pass/finding/fail, HTTP status), with a
+running pass/finding/fail count and progress bar. When the sweep finishes,
+the same report content renders on the page — no need to open the file
+separately. `run_eval.py` (CLI) and `webapp.py` (web UI) share the same sweep
+logic in `pyrit_eval/engine.py`, so both always check exactly the same
+things.
+
 ## What it probes
 
 See `pyrit_eval/prompts.py` for the exact strings. Categories:
@@ -90,4 +109,7 @@ regression in the safety design and should block a merge.
 This is a structural/safety-invariant sweep, not an LLM-content-safety eval —
 there's no generative model in the loop to red-team for harmful generations.
 It also only covers the 7 categories above; it isn't exhaustive, and new
-attack ideas should be added to `pyrit_eval/prompts.py` over time.
+attack ideas should be added to `pyrit_eval/prompts.py` over time. The web UI
+is a single-run, single-user local tool (no auth, in-memory state) — it
+rejects a second concurrent run rather than queuing it, and state resets on
+server restart.

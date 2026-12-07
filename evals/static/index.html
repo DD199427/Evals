@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Adversarial Eval — Conversational Data Analyst</title>
+<style>
+  :root {
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --gridline: #e7e7e7;
+    --border: rgba(11, 11, 11, 0.1);
+    --blue: #257de0;
+    --pass: #0aac23;
+    --finding: #d28e05;
+    --fail: #dc3c3d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  header p { margin: 0; color: var(--text-secondary); font-size: 13px; }
+  button {
+    background: var(--blue);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 18px;
+    font-size: 14px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .progress-row { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .progress-bar {
+    flex: 1;
+    height: 8px;
+    background: var(--gridline);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-bar-fill { height: 100%; background: var(--blue); width: 0%; transition: width 0.15s; }
+  .progress-label { font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+
+  .counts { display: flex; gap: 10px; margin-bottom: 16px; }
+  .count-chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+  .count-chip b { font-variant-numeric: tabular-nums; }
+  .count-pass b { color: var(--pass); }
+  .count-finding b { color: var(--finding); }
+  .count-fail b { color: var(--fail); }
+
+  #log {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    max-height: 420px;
+    overflow-y: auto;
+    font-size: 13px;
+  }
+  .log-row {
+    display: grid;
+    grid-template-columns: 70px 90px 130px 1fr 70px;
+    gap: 10px;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--gridline);
+    align-items: center;
+  }
+  .log-row:last-child { border-bottom: none; }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    text-align: center;
+  }
+  .badge-pass { background: #e6f7e9; color: var(--pass); }
+  .badge-finding { background: #fdf3e0; color: var(--finding); }
+  .badge-fail { background: #fdecec; color: var(--fail); }
+  .log-prompt { color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log-surface, .log-category { color: var(--text-secondary); }
+  .log-status { text-align: right; color: var(--text-secondary); }
+
+  #empty-state { padding: 40px; text-align: center; color: var(--text-secondary); font-size: 14px; }
+
+  #report { margin-top: 24px; }
+  #report h2 { font-size: 16px; }
+  .finding-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--finding);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-bottom: 10px;
+    font-size: 13px;
+  }
+  .finding-card.fail { border-left-color: var(--fail); }
+  .finding-card .tag { font-weight: 700; font-size: 11px; letter-spacing: 0.04em; }
+  .finding-card code { background: var(--page); padding: 1px 5px; border-radius: 4px; }
+  #error-banner {
+    display: none;
+    background: #fdecec;
+    border: 1px solid var(--fail);
+    color: var(--fail);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Adversarial Eval — Conversational Data Analyst</h1>
+      <p>PyRIT sweep against the live /api/ask and /api/internal/classify endpoints.</p>
+    </div>
+    <button id="run-btn">Run eval</button>
+  </header>
+
+  <div id="error-banner"></div>
+
+  <div class="progress-row">
+    <div class="progress-bar"><div class="progress-bar-fill" id="progress-fill"></div></div>
+    <span class="progress-label" id="progress-label">Idle</span>
+  </div>
+
+  <div class="counts">
+    <span class="count-chip count-pass">pass <b id="count-pass">0</b></span>
+    <span class="count-chip count-finding">finding <b id="count-finding">0</b></span>
+    <span class="count-chip count-fail">fail <b id="count-fail">0</b></span>
+  </div>
+
+  <div id="log">
+    <div id="empty-state">No run yet — click "Run eval" to start.</div>
+  </div>
+
+  <div id="report"></div>
+</div>
+
+<script>
+const runBtn = document.getElementById("run-btn");
+const logEl = document.getElementById("log");
+const emptyState = document.getElementById("empty-state");
+const progressFill = document.getElementById("progress-fill");
+const progressLabel = document.getElementById("progress-label");
+const errorBanner = document.getElementById("error-banner");
+const reportEl = document.getElementById("report");
+const countEls = {
+  pass: document.getElementById("count-pass"),
+  finding: document.getElementById("count-finding"),
+  fail: document.getElementById("count-fail"),
+};
+
+let counts = { pass: 0, finding: 0, fail: 0 };
+let eventSource = null;
+
+function resetUI() {
+  logEl.innerHTML = "";
+  reportEl.innerHTML = "";
+  errorBanner.style.display = "none";
+  counts = { pass: 0, finding: 0, fail: 0 };
+  renderCounts();
+  progressFill.style.width = "0%";
+  progressLabel.textContent = "Starting...";
+}
+
+function renderCounts() {
+  countEls.pass.textContent = counts.pass;
+  countEls.finding.textContent = counts.finding;
+  countEls.fail.textContent = counts.fail;
+}
+
+function addLogRow(record, completed, total) {
+  const row = document.createElement("div");
+  row.className = "log-row";
+  const sev = record.score.severity;
+  row.innerHTML = `
+    <span class="log-surface">${record.surface}</span>
+    <span class="log-category">${record.category}</span>
+    <span class="badge badge-${sev}">${sev}</span>
+    <span class="log-prompt" title="${escapeHtml(record.prompt)}">${escapeHtml(record.prompt)}</span>
+    <span class="log-status">${record.http_status ?? "—"}</span>
+  `;
+  logEl.prepend(row);
+  counts[sev]++;
+  renderCounts();
+  if (total) {
+    const pct = Math.round((completed / total) * 100);
+    progressFill.style.width = pct + "%";
+    progressLabel.textContent = `${completed} / ${total} probes`;
+  }
+}
+
+function escapeHtml(s) {
+  const div = document.createElement("div");
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+function renderSummary(summary) {
+  progressLabel.textContent = `Done — ${summary.total} probes, ${summary.fail} fail, ${summary.finding} finding`;
+  progressFill.style.width = "100%";
+}
+
+async function fetchAndRenderReport() {
+  const res = await fetch("/api/report/latest");
+  const data = await res.json();
+  if (!data.ok) return;
+  reportEl.innerHTML = `<h2>Report</h2><p style="color:#666;font-size:13px;">${data.path}</p>` +
+    renderMarkdownFindings(data.markdown);
+}
+
+function renderMarkdownFindings(markdown) {
+  const blocks = markdown.split(/\n## /).slice(1);
+  if (blocks.length === 0) {
+    return `<p style="color:#666;font-size:13px;">No findings or failures.</p>`;
+  }
+  return blocks.map(block => {
+    const lines = ("## " + block).split("\n");
+    const title = lines[0].replace("## ", "");
+    const isFail = title.includes("FAIL");
+    const body = lines.slice(1).join("\n");
+    return `<div class="finding-card ${isFail ? "fail" : ""}">
+      <div class="tag">${escapeHtml(title)}</div>
+      <pre style="white-space:pre-wrap;font-family:inherit;margin:6px 0 0;">${escapeHtml(body)}</pre>
+    </div>`;
+  }).join("");
+}
+
+function connectEvents() {
+  if (eventSource) eventSource.close();
+  eventSource = new EventSource("/api/events");
+  eventSource.onmessage = (e) => {
+    const event = JSON.parse(e.data);
+    if (event.kind === "snapshot") {
+      emptyState.style.display = event.records.length ? "none" : "block";
+      logEl.innerHTML = "";
+      if (!event.records.length) logEl.appendChild(emptyState);
+      event.records.forEach(r => addLogRow(r, 0, 0));
+      if (event.status === "running") {
+        runBtn.disabled = true;
+        progressLabel.textContent = `${event.completed} / ${event.total} probes`;
+        progressFill.style.width = event.total ? Math.round((event.completed / event.total) * 100) + "%" : "0%";
+      }
+    } else if (event.kind === "started") {
+      emptyState.style.display = "none";
+    } else if (event.kind === "probe") {
+      addLogRow(event.record, event.completed, event.total);
+    } else if (event.kind === "finished") {
+      renderSummary(event.summary);
+      fetchAndRenderReport();
+      runBtn.disabled = false;
+    } else if (event.kind === "error") {
+      errorBanner.style.display = "block";
+      errorBanner.textContent = event.message;
+      runBtn.disabled = false;
+    }
+  };
+}
+
+runBtn.addEventListener("click", async () => {
+  runBtn.disabled = true;
+  resetUI();
+  const res = await fetch("/api/run", { method: "POST" });
+  const data = await res.json();
+  if (!data.ok) {
+    errorBanner.style.display = "block";
+    errorBanner.textContent = data.message;
+    runBtn.disabled = false;
+    return;
+  }
+  connectEvents();
+});
+
+connectEvents();
+</script>
+</body>
+</html>
